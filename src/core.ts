@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { posix, win32 } from "node:path";
 
 export const parseIdSet = (value: string): ReadonlySet<string> =>
   new Set(
@@ -116,12 +116,13 @@ export const defaultInstanceLockFile = (
   platform: string,
   env: Readonly<Record<string, string | undefined>>,
 ): string => {
+  const path = platform === "win32" ? win32 : posix;
   const base =
     platform === "win32"
       ? env.LOCALAPPDATA ?? env.APPDATA ?? env.USERPROFILE
-      : env.XDG_STATE_HOME ?? (env.HOME ? join(env.HOME, ".local", "state") : undefined);
+      : env.XDG_STATE_HOME ?? (env.HOME ? path.join(env.HOME, ".local", "state") : undefined);
   if (!base) throw new Error("cannot determine a per-user state directory for INSTANCE_LOCK_FILE");
-  return join(base, "omo-discord-bridge", `${guildId}.lock`);
+  return path.join(base, "omo-discord-bridge", `${guildId}.lock`);
 };
 
 export class RecentMessageIds {

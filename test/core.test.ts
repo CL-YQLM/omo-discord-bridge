@@ -105,7 +105,7 @@ describe("core", () => {
       defaultInstanceLockFile("guild", "win32", {
         LOCALAPPDATA: "C:\\Users\\user\\AppData\\Local",
       }),
-    ).toContain("omo-discord-bridge");
+    ).toBe("C:\\Users\\user\\AppData\\Local\\omo-discord-bridge\\guild.lock");
   });
 
   test("rejects Discord secret names regardless of casing", () => {
