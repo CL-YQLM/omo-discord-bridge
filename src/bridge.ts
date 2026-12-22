@@ -11,6 +11,7 @@ import {
   buildPrompt,
   chunks,
   isAllowed,
+  RecentMessageIds,
   sanitizeOutput,
   Semaphore,
   sessionId,
@@ -85,13 +86,15 @@ const childEnvironment = (): Record<string, string> => {
   return env;
 };
 
-const killProcessTree = (pid: number): void => {
+const killProcessTree = async (pid: number): Promise<void> => {
   if (process.platform === "win32") {
-    Bun.spawn(["taskkill.exe", "/PID", String(pid), "/T", "/F"], {
+    const killer = Bun.spawn(["taskkill.exe", "/PID", String(pid), "/T", "/F"], {
       stdin: null,
       stdout: "ignore",
       stderr: "ignore",
     });
+    const code = await killer.exited;
+    if (code !== 0) console.error(`TASKKILL_ERROR pid=${pid} exit=${code}`);
     return;
   }
   try {
@@ -153,7 +156,7 @@ const run = async (
   let outputExceeded = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    killProcessTree(proc.pid);
+    void killProcessTree(proc.pid);
   }, timeoutMs);
   let code: number;
   let stdoutResult: { text: string; exceeded: boolean };
@@ -163,11 +166,11 @@ const run = async (
       proc.exited,
       readLimited(proc.stdout as ReadableStream<Uint8Array>, config.omoMaxOutputBytes, () => {
         outputExceeded = true;
-        killProcessTree(proc.pid);
+        void killProcessTree(proc.pid);
       }),
       readLimited(proc.stderr as ReadableStream<Uint8Array>, config.omoMaxOutputBytes, () => {
         outputExceeded = true;
-        killProcessTree(proc.pid);
+        void killProcessTree(proc.pid);
       }),
     ]);
   } finally {
@@ -181,7 +184,11 @@ const run = async (
   if (outputExceeded || stdoutResult.exceeded || stderrResult.exceeded) {
     return { code, stdout: "", failed: true, reason: "output limit" };
   }
-  if (code !== 0) return { code, stdout: "", failed: true, reason: "OMO error" };
+  if (code !== 0) {
+    const diagnostic = sanitizeOutput(stderrResult.text).trim().slice(0, 4000);
+    if (diagnostic) console.error(`OMO_EXIT code=${code} stderr=${JSON.stringify(diagnostic)}`);
+    return { code, stdout: "", failed: true, reason: "OMO error" };
+  }
   return { code, stdout: sanitizeOutput(stdoutResult.text), failed: false };
 };
 
@@ -210,23 +217,9 @@ const sendResult = async (channelId: string, text: string, replyTo?: string): Pr
 const queues = new Map<string, Promise<void>>();
 const queueDepths = new Map<string, number>();
 const taskSlots = new Semaphore(config.maxConcurrentTasks);
-const recentMessageIds = new Map<string, number>();
+const recentMessageIds = new RecentMessageIds();
 let totalQueueDepth = 0;
 let botId = "";
-
-const rememberMessage = (messageId: string): boolean => {
-  const now = Date.now();
-  for (const [id, seenAt] of recentMessageIds) {
-    if (now - seenAt > 10 * 60 * 1000) recentMessageIds.delete(id);
-  }
-  if (recentMessageIds.has(messageId)) return false;
-  recentMessageIds.set(messageId, now);
-  if (recentMessageIds.size > 2048) {
-    const oldest = recentMessageIds.keys().next().value as string | undefined;
-    if (oldest) recentMessageIds.delete(oldest);
-  }
-  return true;
-};
 
 const enqueue = (channelId: string, task: () => Promise<void>): boolean => {
   const depth = queueDepths.get(channelId) ?? 0;
@@ -275,7 +268,7 @@ listener.on("message_create", (message) => {
   ) {
     return;
   }
-  if (!rememberMessage(message.id)) return;
+  if (!recentMessageIds.remember(message.id)) return;
 
   const text = stripBotMention(message.content, botId);
   if (!text) return;
@@ -283,10 +276,13 @@ listener.on("message_create", (message) => {
   if (text === "!cancel") {
     const active = activeByChannel.get(message.channel_id);
     if (active) {
-      killProcessTree(active.pid);
-      void client.sendMessage(message.channel_id, "Cancellation requested.", {
-        reply_to: message.id,
-      }).catch((error) => console.error("DISCORD_SEND_ERROR", error));
+      void killProcessTree(active.pid)
+        .then(() =>
+          client.sendMessage(message.channel_id, "Cancellation requested.", {
+            reply_to: message.id,
+          }),
+        )
+        .catch((error) => console.error("CANCEL_ERROR", error));
     } else {
       void client.sendMessage(message.channel_id, "No task is currently running in this channel.", {
         reply_to: message.id,
@@ -384,7 +380,7 @@ const shutdown = async (): Promise<void> => {
   if (shuttingDown) return;
   shuttingDown = true;
   listener.stop();
-  for (const proc of activeProcesses.values()) killProcessTree(proc.pid);
+  await Promise.all([...activeProcesses.values()].map((proc) => killProcessTree(proc.pid)));
   await Promise.allSettled([...activeProcesses.values()].map((proc) => proc.exited));
   await releaseInstanceLock();
 };

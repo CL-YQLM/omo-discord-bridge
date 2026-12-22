@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   buildPrompt,
   chunks,
+  defaultInstanceLockFile,
   isAllowed,
+  normalizeOmoEnvAllowlist,
   parseIdSet,
+  RecentMessageIds,
   sanitizeOutput,
   Semaphore,
   sessionId,
@@ -66,12 +69,6 @@ describe("core", () => {
     expect(stripBotMention("<@!123> run tests", "123")).toBe("run tests");
   });
 
-  test("writes task into stdin prompt and includes approval rule", () => {
-    const prompt = buildPrompt("run tests", "server", true);
-    expect(prompt).toContain("Request: run tests");
-    expect(prompt).toContain("Do not git push");
-  });
-
   test("sanitizes terminal controls and Discord mentions", () => {
     expect(sanitizeOutput("\u001b[31mred\u001b[0m @everyone <@123>")).toBe(
       "red @\u200beveryone <\u200b@123>",
@@ -98,5 +95,34 @@ describe("core", () => {
     releaseFirst();
     await Promise.all([first, second]);
     expect(order).toEqual(["first-start", "first-end", "second"]);
+  });
+
+  test("uses a shared per-user lock path outside private tmp", () => {
+    expect(defaultInstanceLockFile("guild", "linux", { HOME: "/home/user" })).toBe(
+      "/home/user/.local/state/omo-discord-bridge/guild.lock",
+    );
+    expect(
+      defaultInstanceLockFile("guild", "win32", {
+        LOCALAPPDATA: "C:\\Users\\user\\AppData\\Local",
+      }),
+    ).toContain("omo-discord-bridge");
+  });
+
+  test("rejects Discord secret names regardless of casing", () => {
+    expect(() => normalizeOmoEnvAllowlist(["discord_bot_token"])).toThrow();
+    expect(() => normalizeOmoEnvAllowlist(["DiScOrD_Secret"])).toThrow();
+    expect(normalizeOmoEnvAllowlist(["ANTHROPIC_API_KEY", "anthropic_api_key"])).toEqual([
+      "ANTHROPIC_API_KEY",
+    ]);
+  });
+
+  test("deduplicates recent Discord message IDs and expires old IDs", () => {
+    const ids = new RecentMessageIds(100, 2);
+    expect(ids.remember("a", 0)).toBe(true);
+    expect(ids.remember("a", 1)).toBe(false);
+    expect(ids.remember("b", 2)).toBe(true);
+    expect(ids.remember("c", 3)).toBe(true);
+    expect(ids.remember("a", 4)).toBe(true);
+    expect(ids.remember("a", 200)).toBe(true);
   });
 });

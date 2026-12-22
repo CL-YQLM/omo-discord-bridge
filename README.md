@@ -108,8 +108,8 @@ Copy `.env.example` to `.env`.
 | `OMO_MAX_OUTPUT_BYTES` | No | Per-stream output limit before the process tree is killed. |
 | `OMO_SESSION_DIR` | No | Optional dedicated OMO session directory. |
 | `OMO_ENV_ALLOWLIST` | No | Extra environment variable names explicitly passed to OMO. |
-| `MAX_QUEUE_PER_CHANNEL` | No | Pending request limit per channel. |
-| `MAX_TOTAL_QUEUE` | No | Pending request limit across the deployment. |
+| `MAX_QUEUE_PER_CHANNEL` | No | Active plus queued request limit per channel. |
+| `MAX_TOTAL_QUEUE` | No | Active plus queued request limit across the deployment. |
 | `MAX_CONCURRENT_TASKS` | No | Global OMO process limit. Defaults to one. |
 | `MAX_RESPONSE_MESSAGES` | No | Maximum Discord messages per response. |
 | `INSTANCE_LOCK_FILE` | No | Cross-process single-instance lock path. |
@@ -130,7 +130,7 @@ The bridge then responds only when an allowed owner mentions the bot. This preve
 
 ### `!ping`
 
-Returns host, time, and workspace without calling a model.
+Returns host and time without calling a model.
 
 ### `!status`
 

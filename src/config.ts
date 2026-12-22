@@ -1,5 +1,9 @@
 import { stat } from "node:fs/promises";
-import { parseIdSet } from "./core";
+import {
+  defaultInstanceLockFile,
+  normalizeOmoEnvAllowlist,
+  parseIdSet,
+} from "./core";
 
 const required = (name: string): string => {
   const value = process.env[name]?.trim();
@@ -64,21 +68,13 @@ if (!["full-access", "workspace", "read-only", "ask"].includes(permissionPreset)
   );
 }
 
-const forbiddenChildVariables = new Set([
-  "DISCORD_BOT_TOKEN",
-  "DORI_DISCORD_TOKEN",
-]);
-const omoEnvAllowlist = optionalNames("OMO_ENV_ALLOWLIST");
-for (const name of omoEnvAllowlist) {
-  if (forbiddenChildVariables.has(name) || name.includes("DISCORD")) {
-    throw new Error(`${name} cannot be forwarded to the OMO child`);
-  }
-}
+const omoEnvAllowlist = normalizeOmoEnvAllowlist(optionalNames("OMO_ENV_ALLOWLIST"));
+const guildId = required("DISCORD_GUILD_ID");
 
 export const config = {
   token: await readToken(),
   ownerIds: parseIdSet(required("DISCORD_OWNER_IDS")),
-  guildId: required("DISCORD_GUILD_ID"),
+  guildId,
   channelIds: allChannels ? new Set<string>() : parseIdSet(channelValue),
   allChannels,
   requireBotMention,
@@ -99,9 +95,7 @@ export const config = {
   maxResponseMessages: positiveInteger("MAX_RESPONSE_MESSAGES", 8),
   instanceLockFile:
     process.env.INSTANCE_LOCK_FILE?.trim() ||
-    `${process.env.TEMP ?? process.env.TMP ?? "/tmp"}/omo-discord-bridge-${required(
-      "DISCORD_GUILD_ID",
-    )}.lock`,
+    defaultInstanceLockFile(guildId, process.platform, process.env),
   requireExternalWriteApproval: booleanValue("REQUIRE_EXTERNAL_WRITE_APPROVAL", true),
 };
 

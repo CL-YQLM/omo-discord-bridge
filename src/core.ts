@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 
 export const parseIdSet = (value: string): ReadonlySet<string> =>
   new Set(
@@ -90,6 +91,60 @@ export const buildPrompt = (
   );
   return lines.join("\n");
 };
+
+export const normalizeOmoEnvAllowlist = (names: readonly string[]): readonly string[] => {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new Error(`invalid environment variable name: ${name}`);
+    }
+    const canonical = name.toUpperCase();
+    if (canonical.includes("DISCORD")) {
+      throw new Error(`${name} cannot be forwarded to the OMO child`);
+    }
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      result.push(name);
+    }
+  }
+  return result;
+};
+
+export const defaultInstanceLockFile = (
+  guildId: string,
+  platform: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string => {
+  const base =
+    platform === "win32"
+      ? env.LOCALAPPDATA ?? env.APPDATA ?? env.USERPROFILE
+      : env.XDG_STATE_HOME ?? (env.HOME ? join(env.HOME, ".local", "state") : undefined);
+  if (!base) throw new Error("cannot determine a per-user state directory for INSTANCE_LOCK_FILE");
+  return join(base, "omo-discord-bridge", `${guildId}.lock`);
+};
+
+export class RecentMessageIds {
+  private readonly seen = new Map<string, number>();
+
+  constructor(
+    private readonly ttlMs = 10 * 60 * 1000,
+    private readonly maxEntries = 2048,
+  ) {}
+
+  remember(messageId: string, now = Date.now()): boolean {
+    for (const [id, seenAt] of this.seen) {
+      if (now - seenAt > this.ttlMs) this.seen.delete(id);
+    }
+    if (this.seen.has(messageId)) return false;
+    this.seen.set(messageId, now);
+    if (this.seen.size > this.maxEntries) {
+      const oldest = this.seen.keys().next().value as string | undefined;
+      if (oldest) this.seen.delete(oldest);
+    }
+    return true;
+  }
+}
 
 export class Semaphore {
   private available: number;
