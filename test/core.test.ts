@@ -102,6 +102,12 @@ describe("core", () => {
       "/home/user/.local/state/omo-discord-bridge/guild.lock",
     );
     expect(
+      defaultInstanceLockFile("guild", "linux", {
+        HOME: "/home/user",
+        XDG_STATE_HOME: "/different/runtime/state",
+      }),
+    ).toBe("/home/user/.local/state/omo-discord-bridge/guild.lock");
+    expect(
       defaultInstanceLockFile("guild", "win32", {
         LOCALAPPDATA: "C:\\Users\\user\\AppData\\Local",
       }),

@@ -120,7 +120,9 @@ export const defaultInstanceLockFile = (
   const base =
     platform === "win32"
       ? env.LOCALAPPDATA ?? env.APPDATA ?? env.USERPROFILE
-      : env.XDG_STATE_HOME ?? (env.HOME ? path.join(env.HOME, ".local", "state") : undefined);
+      : env.HOME
+        ? path.join(env.HOME, ".local", "state")
+        : undefined;
   if (!base) throw new Error("cannot determine a per-user state directory for INSTANCE_LOCK_FILE");
   return path.join(base, "omo-discord-bridge", `${guildId}.lock`);
 };

@@ -126,6 +126,8 @@ REQUIRE_BOT_MENTION=true
 
 The bridge then responds only when an allowed owner mentions the bot. This prevents ordinary conversation from becoming an OMO task.
 
+On Linux the default instance lock is always under `$HOME/.local/state/omo-discord-bridge`, so a systemd user service and a foreground process running as the same account share the same lock even when their `XDG_STATE_HOME` values differ.
+
 ## Commands
 
 ### `!ping`
