@@ -1,0 +1,22 @@
+{
+  "name": "omo-discord-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun --env-file=.env src/bridge.ts",
+    "check": "bun build --target=bun src/bridge.ts --outdir=dist",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "agent-messenger": "2.45.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  }
+}

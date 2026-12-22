@@ -1,0 +1,258 @@
+# omo-discord-bridge
+
+`omo-discord-bridge` lets an authorized Discord user send tasks to OMO running on another machine.
+
+It is designed for personal deployments on:
+
+- Linux servers and VPS hosts
+- Raspberry Pi systems
+- shared Linux workstations
+- Windows PCs
+
+The bridge listens through Discord's outbound Gateway connection, so the host does not need a public HTTP port.
+
+## How it works
+
+```text
+Discord message
+    ↓
+owner / server / channel allowlist
+    ↓
+OMO process on the host
+    ↓
+reply edited back into Discord
+```
+
+Each Discord channel maps to a stable OMO session ID. Messages in one channel run sequentially and preserve session context. Different allowed channels can run concurrently.
+
+The prompt is passed to OMO through stdin rather than process arguments, so it does not appear in `ps` command lines.
+
+## Requirements
+
+- [OMO](https://github.com/code-yeongyu/oh-my-openagent) installed and authenticated
+- Bun 1.5 or newer
+- Git
+- a Discord application with a bot
+- a private Discord server for initial testing
+
+OMO performs model inference through its configured provider. The bridge machine does not need a GPU unless the task itself needs one.
+
+## Install
+
+```bash
+git clone <private-repository-url>
+cd omo-discord-bridge
+bun install
+cp .env.example .env
+```
+
+On Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+bun install
+```
+
+Edit `.env`, then test in a foreground terminal:
+
+```bash
+bun run start
+```
+
+Do not install a background service until the foreground process prints `READY` and responds to `!ping`.
+
+## Create the Discord bot
+
+1. Open the Discord Developer Portal.
+2. Create an application.
+3. Open **Bot** and create the bot.
+4. Select **Reset Token** and save the token in a private file.
+5. Enable **Message Content Intent**.
+6. Open **OAuth2 → URL Generator**.
+7. Select the `bot` scope.
+8. Grant only:
+   - View Channels
+   - Send Messages
+   - Read Message History
+   - Add Reactions
+9. Open the generated URL and add the bot to the private server.
+
+Enable Discord Developer Mode, then copy the numeric IDs for:
+
+- your Discord user
+- the server
+- each allowed channel
+
+Usernames and display names are not authorization identifiers.
+
+## Configuration
+
+Copy `.env.example` to `.env`.
+
+| Variable | Required | Description |
+|---|---:|---|
+| `DISCORD_BOT_TOKEN_FILE` | One token source | Path to the bot token file. Required to be owner-only on Linux. |
+| `DISCORD_BOT_TOKEN` | One token source | Inline token. Easier on Windows, but a token file is safer. |
+| `DISCORD_OWNER_IDS` | Yes | Comma-separated Discord user IDs allowed to submit tasks. |
+| `DISCORD_GUILD_ID` | Yes | Allowed Discord server ID. |
+| `DISCORD_CHANNEL_IDS` | Yes | Comma-separated channel IDs, or `*`. |
+| `REQUIRE_BOT_MENTION` | Conditional | Must be `true` when channels are `*`. |
+| `WORKSPACE` | No | Working directory for OMO. Defaults to the bridge process directory. |
+| `HOST_LABEL` | No | Human-readable host name included in the OMO prompt. |
+| `OMO_COMMAND` | No | OMO executable or absolute path. Defaults to `omo`. |
+| `OMO_MODEL` | No | Optional provider/model override. |
+| `OMO_THINKING` | No | OMO thinking level. Defaults to `low`. |
+| `OMO_PERMISSION_PRESET` | No | OMO permission policy. Defaults to `workspace`; `full-access` is an explicit opt-in. |
+| `OMO_TIMEOUT_MS` | No | Maximum task runtime. Defaults to 30 minutes. |
+| `OMO_MAX_INPUT_CHARS` | No | Maximum accepted request length. Defaults to 12,000 characters. |
+| `OMO_MAX_OUTPUT_BYTES` | No | Per-stream output limit before the process tree is killed. |
+| `OMO_SESSION_DIR` | No | Optional dedicated OMO session directory. |
+| `OMO_ENV_ALLOWLIST` | No | Extra environment variable names explicitly passed to OMO. |
+| `MAX_QUEUE_PER_CHANNEL` | No | Pending request limit per channel. |
+| `MAX_TOTAL_QUEUE` | No | Pending request limit across the deployment. |
+| `MAX_CONCURRENT_TASKS` | No | Global OMO process limit. Defaults to one. |
+| `MAX_RESPONSE_MESSAGES` | No | Maximum Discord messages per response. |
+| `INSTANCE_LOCK_FILE` | No | Cross-process single-instance lock path. |
+| `REQUIRE_EXTERNAL_WRITE_APPROVAL` | No | Adds the external-write approval rule to the OMO prompt. Defaults to `true`. |
+
+### Allow all channels
+
+Use:
+
+```dotenv
+DISCORD_CHANNEL_IDS=*
+REQUIRE_BOT_MENTION=true
+```
+
+The bridge then responds only when an allowed owner mentions the bot. This prevents ordinary conversation from becoming an OMO task.
+
+## Commands
+
+### `!ping`
+
+Returns host, time, and workspace without calling a model.
+
+### `!status`
+
+Returns host uptime, memory, and OMO version without calling a model.
+
+### `!cancel`
+
+Requests termination of the OMO process tree currently running for that channel.
+
+### Ordinary text
+
+Any other allowed message starts or resumes the OMO session mapped to that Discord channel.
+
+```text
+Check the current repository and explain why the tests fail.
+```
+
+The bridge first posts an acknowledgement, then edits it with OMO's final output. Long output is split across Discord messages.
+
+## Linux, VPS, and Raspberry Pi service
+
+After foreground testing:
+
+```bash
+chmod +x scripts/install-linux.sh
+./scripts/install-linux.sh
+```
+
+The script installs a user service:
+
+```text
+~/.config/systemd/user/omo-discord-bridge.service
+```
+
+For predictable systemd parsing, keep the Linux checkout and configuration paths free of whitespace.
+
+Check it:
+
+```bash
+systemctl --user status omo-discord-bridge
+journalctl --user -u omo-discord-bridge -f
+```
+
+It attempts to enable login lingering so the service survives SSH logout. Some systems require an administrator to run:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+Raspberry Pi uses the same installer. Confirm that the installed OMO and Bun builds support the Pi's architecture.
+
+The repository has not yet been exercised on physical Raspberry Pi hardware. Treat Linux ARM64 as an explicit validation item rather than a guaranteed target.
+
+## Windows Task Scheduler
+
+Run the bridge in PowerShell first:
+
+```powershell
+bun --env-file=.env src\bridge.ts
+```
+
+Then install the current-user scheduled task:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\install-windows.ps1
+```
+
+The task starts at user logon. A sleeping, hibernating, or powered-off Windows PC cannot receive tasks.
+
+Remove it with:
+
+```powershell
+.\scripts\uninstall-windows.ps1
+```
+
+## Security boundary
+
+Treat the bridge as remote access to the operating-system account running OMO.
+
+- Use numeric Discord owner, server, and channel allowlists.
+- Keep the Discord server and channels private.
+- Keep the token file mode `600` and the bridge account's home mode `700` on Linux.
+- Use a dedicated Unix account on shared machines.
+- Do not give the service account Docker, LXD, sudo, browser profiles, or unrelated SSH/cloud credentials.
+- Do not put unrelated credentials in the bridge account.
+- Rotate the bot token if it appears in chat, logs, shell history, or version control.
+- Do not run the bridge as root.
+
+The external-write rule is a model instruction, not an operating-system sandbox. If the OMO account can modify or publish something, the bridge process technically has the same ability.
+
+Root can read or modify the bridge's files, sessions, configuration, and process memory. Anyone using the same Unix account can read the same OMO sessions and token. This project cannot hide tasks from root or from another person sharing the service account.
+
+On a shared server, ask the administrator for a separate account with a private home directory and your own SSH key. If the administrator is not trusted, run the bridge on your own VPS, Raspberry Pi, or computer.
+
+See [SECURITY.md](SECURITY.md) for the threat model.
+
+## Limits
+
+- Discord is not a full terminal; interactive TUIs are not forwarded.
+- OMO provider usage limits still apply.
+- The default OMO permission preset is `workspace`, which is a confirmation policy rather than a sandbox.
+- The host must remain powered on and connected.
+- The bridge does not expose files from another computer.
+- Tasks in one channel are queued; separate allowed channels can run concurrently.
+- Input, queue, runtime, concurrency, and output have finite limits.
+- Gateway replayed message IDs are deduplicated for a bounded period, and one deployment lock prevents two local bridge instances.
+- OMO receives a minimal environment. API-key variables must be named explicitly in `OMO_ENV_ALLOWLIST`.
+- Restarting during a running `omo --print` process interrupts that turn, but the persisted session remains available.
+- Windows Task Scheduler starts this project at logon, not while the PC is powered off.
+
+## Development
+
+```bash
+bun install
+bun test
+bun run typecheck
+bun run check
+```
+
+Never commit `.env`, token files, OMO sessions, or Dori state.
+
+## License
+
+MIT
