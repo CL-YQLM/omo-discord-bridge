@@ -205,6 +205,8 @@ bun src/run-job.ts --session-id my-job-1 --name my-job --cwd ~/project \
 
 When an attempt ends on a usage limit, the runner waits for the reset time the activity extension recorded (`fallbackExhausted.resumeAt`), falling back to the latest exhausted window in `~/.omo/agent/subscription-usage.json` and then to 20 minutes, plus a three-minute margin. It then resumes the same session with a short continue prompt. It keeps a job registry in `<activity dir>/jobs/` and posts start, limit-wait, resumed and finished notices through the outbox. `bun src/run-job.ts --help` lists every option; the five positional arguments `SESSION_ID NAME CWD PROMPT_FILE LOG_FILE` also work.
 
+The runner appends `=== <local time> ...` marker lines to the log (`attempt N prompt=...`, `usage limit (rc=N); sleeping Ss, then resuming`, `finished rc=N`, `gave up after N attempts`), the same markers as a plain shell retry loop, so existing log watchers keep working. `--notify off` keeps the registry and the log but posts no notices, for jobs that another watcher already reports.
+
 Start long jobs as their own systemd user unit so they outlive the shell or the Discord task that started them:
 
 ```bash

@@ -6,6 +6,7 @@ import type { JobRecord } from "../src/activity";
 import {
   jobEnvironment,
   jobRecordFile,
+  logStamp,
   looksLikeUsageLimit,
   omoArgv,
   planResume,
@@ -37,6 +38,7 @@ const makeSpec = (dir: string, overrides: Partial<JobSpec> = {}): JobSpec => ({
   maxAttempts: 3,
   activityDir: join(dir, "activity"),
   outboxDir: join(dir, "outbox"),
+  notify: true,
   usageFile: join(dir, "usage.json"),
   env: {},
   ...overrides,
@@ -118,6 +120,10 @@ describe("omo invocation", () => {
     ]);
   });
 
+  test("stamps log markers in local time because log watchers parse them", () => {
+    expect(logStamp(new Date(2026, 11, 23, 15, 4, 46)).slice(0, 19)).toBe("2026-12-23 15:04:46");
+  });
+
   test("builds a clean child environment that keeps the user bus on Linux", () => {
     expect(jobEnvironment("linux", { USER: "alice", SECRET: "x" }, "/home/alice", 1000)).toEqual({
       HOME: "/home/alice",
@@ -146,6 +152,7 @@ describe("job runner", () => {
   let dir: string;
   let clock: number;
   let waits: number[];
+  let logs: string[];
   let deps: JobRunDeps;
 
   const notices = async (spec: JobSpec) =>
@@ -179,13 +186,14 @@ describe("job runner", () => {
     await writeFile(join(dir, "continue.md"), "continue please\n");
     clock = START;
     waits = [];
+    logs = [];
     deps = {
       now: () => clock,
       wait: async (ms) => {
         waits.push(ms);
         clock += ms;
       },
-      log: () => undefined,
+      log: (line) => void logs.push(line),
       host: "testhost",
       pid: 4242,
     };
@@ -221,6 +229,12 @@ describe("job runner", () => {
 
     // Then it waited for reset plus margin, resumed with the continue prompt and finished
     expect(waits).toEqual([13 * MINUTE]);
+    expect(logs).toEqual([
+      `attempt 1 prompt=${spec.promptFile}`,
+      "usage limit (rc=1); sleeping 780s, then resuming (reset time from activity)",
+      `attempt 2 prompt=${spec.continueFile}`,
+      "finished rc=0",
+    ]);
     expect(prompts).toEqual([spec.promptFile, spec.continueFile]);
     expect(waitingRecord).toMatchObject({ status: "waiting_limit", waitingUntil: new Date(START + 13 * MINUTE).toISOString(), attempts: 1 });
     expect(final).toMatchObject({ status: "finished", attempts: 2, exitCode: 0, host: "testhost", runnerPid: 4242 });
@@ -249,10 +263,27 @@ describe("job runner", () => {
     const final = await runJob(spec, deps, async () => ({ code: 1, tail: "currently blocked (rate limit)" }));
 
     expect(waits).toEqual([20 * MINUTE]);
+    expect(logs).toEqual([
+      `attempt 1 prompt=${spec.promptFile}`,
+      "usage limit (rc=1); sleeping 1200s, then resuming (reset time from default)",
+      `attempt 2 prompt=${spec.continueFile}`,
+      "usage limit (rc=1); no attempts left",
+      "gave up after 2 attempts",
+    ]);
     expect(final).toMatchObject({ status: "gave_up", attempts: 2, exitCode: 1 });
     const sent = await notices(spec);
     expect(sent.map((notice) => notice.kind)).toEqual(["job_started", "job_limit_wait", "job_resumed", "job_finished"]);
     expect(sent[3].title).toBe("Job gave up: runner-test on testhost");
+  });
+
+  test("keeps the registry but posts nothing when notices are off", async () => {
+    const spec = makeSpec(dir, { notify: false });
+
+    const final = await runJob(spec, deps, async () => ({ code: 0, tail: "fine" }));
+
+    expect(final).toMatchObject({ status: "finished", attempts: 1 });
+    expect(await registry(spec)).toEqual(final);
+    expect(await readdir(spec.outboxDir).catch(() => [])).toEqual([]);
   });
 
   test("reports an ordinary failure once", async () => {

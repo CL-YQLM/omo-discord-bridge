@@ -80,6 +80,7 @@ export interface JobSpec {
   readonly maxAttempts: number;
   readonly activityDir: string;
   readonly outboxDir: string;
+  readonly notify: boolean;
   readonly usageFile: string;
   readonly env: Readonly<Record<string, string>>;
 }
@@ -150,6 +151,17 @@ export const defaultJobRunDeps = (): JobRunDeps => ({
 });
 
 const timestamp = (ms: number): string => new Date(ms).toISOString();
+
+/** Local "YYYY-MM-DD HH:MM:SS ZONE", the marker prefix that log watchers parse. */
+export const logStamp = (date: Date = new Date()): string => {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const zone =
+    new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+      .formatToParts(date)
+      .find((part) => part.type === "timeZoneName")?.value ?? "";
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ${zone}`.trimEnd();
+};
 
 export const jobRecordFile = (activityDir: string, jobId: string): string =>
   join(activityDir, "jobs", `${safeFileName(jobId)}.json`);
@@ -243,6 +255,7 @@ export const runJob = async (
     writeJsonAtomicSync(join(spec.activityDir, "jobs"), `${safeFileName(spec.jobId)}.json`, record);
   };
   const notify = async (kind: string, title: string, lines: readonly string[]): Promise<void> => {
+    if (!spec.notify) return;
     const notice: OutboxNotice = {
       version: 1,
       kind,
@@ -256,7 +269,7 @@ export const runJob = async (
     try {
       await writeNotice(spec.outboxDir, notice);
     } catch (error) {
-      deps.log(`NOTICE_ERROR kind=${kind} error=${(error as Error).message}`);
+      console.error(`notice ${kind} not written: ${(error as Error).message}`);
     }
   };
   const facts = `job ${spec.jobId} · session ${spec.sessionId} · cwd ${spec.cwd} · log ${spec.logFile}`;
@@ -265,14 +278,14 @@ export const runJob = async (
   await notify("job_started", `Job started: ${spec.name} on ${deps.host}`, [facts]);
   let promptFile = spec.promptFile;
   for (let attemptNumber = 1; attemptNumber <= spec.maxAttempts; attemptNumber += 1) {
-    deps.log(`ATTEMPT ${attemptNumber} prompt=${promptFile}`);
+    deps.log(`attempt ${attemptNumber} prompt=${promptFile}`);
     save({ status: "running", attempts: attemptNumber, waitingUntil: null });
     const attemptStartedMs = deps.now();
     const result = await attempt(spec, promptFile, (pid) => save({ pid }));
     const activity = await readActivitySince(spec.activityDir, spec.sessionId, attemptStartedMs);
     if (activity?.fallbackExhausted || (result.code !== 0 && looksLikeUsageLimit(result.tail))) {
-      deps.log(`USAGE_LIMIT exit=${result.code} attempt=${attemptNumber}`);
       if (attemptNumber === spec.maxAttempts) {
+        deps.log(`usage limit (rc=${result.code}); no attempts left`);
         save({ exitCode: result.code, pid: null });
         break;
       }
@@ -282,7 +295,8 @@ export const runJob = async (
         usage: await readUsage(spec.usageFile),
       });
       const until = timestamp(plan.resumeAt);
-      deps.log(`WAITING until=${until} source=${plan.source}`);
+      const waitSeconds = Math.ceil(Math.max(0, plan.resumeAt - deps.now()) / 1000);
+      deps.log(`usage limit (rc=${result.code}); sleeping ${waitSeconds}s, then resuming (reset time from ${plan.source})`);
       save({ status: "waiting_limit", waitingUntil: until, exitCode: result.code, pid: null });
       await notify("job_limit_wait", `Job waiting for a usage-limit reset: ${spec.name}`, [
         `attempt ${attemptNumber} exited ${result.code}; resuming at ${until} (reset time from ${plan.source})`,
@@ -295,7 +309,7 @@ export const runJob = async (
     }
     const status = result.code === 0 ? "finished" : "failed";
     save({ status, exitCode: result.code, finishedAt: timestamp(deps.now()), pid: null });
-    deps.log(`FINISHED exit=${result.code} attempts=${attemptNumber}`);
+    deps.log(`finished rc=${result.code}`);
     const summary = activity?.lastAssistantText ?? result.tail.trim().slice(-600);
     await notify("job_finished", `Job ${status}: ${spec.name} on ${deps.host}`, [
       `exit ${result.code} after ${attemptNumber} attempt${attemptNumber === 1 ? "" : "s"}`,
@@ -305,7 +319,7 @@ export const runJob = async (
     return record;
   }
   save({ status: "gave_up", finishedAt: timestamp(deps.now()), pid: null });
-  deps.log(`GAVE_UP attempts=${spec.maxAttempts}`);
+  deps.log(`gave up after ${spec.maxAttempts} attempts`);
   await notify("job_finished", `Job gave up: ${spec.name} on ${deps.host}`, [
     `${spec.maxAttempts} attempts all ended in a usage limit`,
     facts,
