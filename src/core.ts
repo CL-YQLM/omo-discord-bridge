@@ -74,11 +74,20 @@ export const buildPrompt = (
   request: string,
   hostLabel: string,
   requireExternalWriteApproval: boolean,
+  hostActivity?: string,
 ): string => {
   const lines = [
     `You are running on ${hostLabel} and replying through a private Discord channel.`,
     "Complete the requested task using the tools available on this host.",
   ];
+  if (hostActivity) {
+    lines.push(
+      "",
+      hostActivity,
+      "Use this block to answer questions about OMO sessions and jobs on this host; read the record files for more detail.",
+      "",
+    );
+  }
   if (requireExternalWriteApproval) {
     lines.push(
       "Do not git push, merge, publish, send messages, deploy, purchase, or perform other external writes without explicit confirmation in the current Discord conversation.",

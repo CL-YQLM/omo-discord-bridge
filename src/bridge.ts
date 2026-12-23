@@ -6,6 +6,13 @@ import {
   DiscordBotListener,
   DiscordIntent,
 } from "agent-messenger/discordbot";
+import {
+  formatJobs,
+  hostActivityBlock,
+  readActivityRecords,
+  readJobRecords,
+  summarizeActivity,
+} from "./activity";
 import { config } from "./config";
 import {
   buildPrompt,
@@ -18,6 +25,7 @@ import {
   sessionId,
   stripBotMention,
 } from "./core";
+import { startOutboxWorker } from "./outbox";
 
 const client = await new DiscordBotClient().login({ token: config.token });
 const listener = new DiscordBotListener(client, {
@@ -215,6 +223,23 @@ const sendResult = async (channelId: string, text: string, replyTo?: string): Pr
   }
 };
 
+const activitySummary = async () => {
+  const [records, jobs] = await Promise.all([
+    readActivityRecords(config.activityDir),
+    readJobRecords(config.activityDir),
+  ]);
+  return summarizeActivity(records, jobs, { localHost: os.hostname() });
+};
+
+const hostActivity = async (): Promise<string | undefined> => {
+  try {
+    return hostActivityBlock(await activitySummary(), config.activityDir);
+  } catch (error) {
+    console.error("ACTIVITY_ERROR", error);
+    return undefined;
+  }
+};
+
 const queues = new Map<string, Promise<void>>();
 const queueDepths = new Map<string, number>();
 const taskSlots = new Semaphore(config.maxConcurrentTasks);
@@ -292,6 +317,13 @@ listener.on("message_create", (message) => {
     return;
   }
 
+  if (text === "!jobs") {
+    void activitySummary()
+      .then((summary) => sendResult(message.channel_id, formatJobs(summary), message.id))
+      .catch((error) => console.error("JOBS_ERROR", error));
+    return;
+  }
+
   const accepted = enqueue(message.channel_id, async () => {
     if (text.length > config.omoMaxInputChars) {
       await client.sendMessage(
@@ -359,8 +391,8 @@ listener.on("message_create", (message) => {
     const result = await run(
       argv,
       config.omoTimeoutMs,
-      buildPrompt(text, config.hostLabel, config.requireExternalWriteApproval),
-        message.channel_id,
+      buildPrompt(text, config.hostLabel, config.requireExternalWriteApproval, await hostActivity()),
+      message.channel_id,
     );
     const output = result.failed
       ? `OMO execution failed (${result.reason ?? `exit ${result.code}`}). Check the host service log.`
@@ -378,9 +410,12 @@ listener.on("message_create", (message) => {
   }
 });
 
+let stopOutboxWorker = (): void => undefined;
+
 const shutdown = async (): Promise<void> => {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopOutboxWorker();
   listener.stop();
   await Promise.all([...activeProcesses.values()].map((proc) => killProcessTree(proc.pid)));
   await Promise.allSettled([...activeProcesses.values()].map((proc) => proc.exited));
@@ -395,3 +430,18 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 await listener.start();
 console.log("LISTENER_STARTED");
+
+if (config.notifyChannelId) {
+  const channelId = config.notifyChannelId;
+  stopOutboxWorker = startOutboxWorker({
+    dir: config.outboxDir,
+    intervalMs: config.outboxPollMs,
+    log: (line) => console.log(line),
+    send: async (messages) => {
+      for (const part of messages) await client.sendMessage(channelId, part);
+    },
+  });
+  console.log(`OUTBOX_STARTED dir=${config.outboxDir} channel=${channelId} activity=${config.activityDir}`);
+} else {
+  console.log("OUTBOX_DISABLED set NOTIFY_CHANNEL_ID to deliver notices when DISCORD_CHANNEL_IDS=*");
+}

@@ -1,4 +1,6 @@
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { defaultActivityDir, defaultOutboxDir } from "../extensions/omo-activity";
 import {
   defaultInstanceLockFile,
   normalizeOmoEnvAllowlist,
@@ -74,13 +76,19 @@ const omoPermissionRules = normalizeOmoPermissionRules(
   optionalNames("OMO_PERMISSION_RULES"),
 );
 const guildId = required("DISCORD_GUILD_ID");
+const channelIds = allChannels ? new Set<string>() : parseIdSet(channelValue);
+const notifyChannelId = process.env.NOTIFY_CHANNEL_ID?.trim() || [...channelIds][0];
 
 export const config = {
   token: await readToken(),
   ownerIds: parseIdSet(required("DISCORD_OWNER_IDS")),
   guildId,
-  channelIds: allChannels ? new Set<string>() : parseIdSet(channelValue),
+  channelIds,
   allChannels,
+  notifyChannelId,
+  outboxDir: defaultOutboxDir(process.env, homedir(), process.platform),
+  outboxPollMs: positiveInteger("OUTBOX_POLL_MS", 5_000),
+  activityDir: defaultActivityDir(process.env, homedir(), process.platform),
   requireBotMention,
   workspace: process.env.WORKSPACE?.trim() || process.cwd(),
   hostLabel: process.env.HOST_LABEL?.trim() || "the OMO host",

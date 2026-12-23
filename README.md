@@ -115,6 +115,10 @@ Copy `.env.example` to `.env`.
 | `MAX_RESPONSE_MESSAGES` | No | Maximum Discord messages per response. |
 | `INSTANCE_LOCK_FILE` | No | Cross-process single-instance lock path. |
 | `REQUIRE_EXTERNAL_WRITE_APPROVAL` | No | Adds the external-write approval rule to the OMO prompt. Defaults to `true`. |
+| `NOTIFY_CHANNEL_ID` | No | Channel for outbox notices. Defaults to the first ID in `DISCORD_CHANNEL_IDS`; needed for notices when channels are `*`. |
+| `OUTBOX_POLL_MS` | No | How often the outbox is checked. Defaults to 5,000 ms. |
+| `OMO_ACTIVITY_DIR` | No | Activity records read by `!jobs`. Defaults to `~/.local/state/omo-activity` (`%LOCALAPPDATA%\omo-activity` on Windows). The extension and the job runner read the same variable. |
+| `OMO_ACTIVITY_OUTBOX_DIR` | No | Notice outbox. Defaults to `~/.local/state/omo-discord-bridge/outbox` (`%LOCALAPPDATA%\omo-discord-bridge\outbox` on Windows). |
 
 ### Allow all channels
 
@@ -143,15 +147,52 @@ Returns host uptime, memory, and OMO version without calling a model.
 
 Requests termination of the OMO process tree currently running for that channel.
 
+### `!jobs`
+
+Lists running OMO sessions, jobs waiting for a usage-limit reset, and recently finished sessions on the host, from the activity records described below. It does not call a model and answers even while a task is running in the channel.
+
 ### Ordinary text
 
-Any other allowed message starts or resumes the OMO session mapped to that Discord channel.
+Any other allowed message starts or resumes the OMO session mapped to that Discord channel. The prompt starts with a short host activity block (running sessions, waiting jobs, the last five finished sessions, and where their records live), so questions such as "what is running right now" are answered from real data.
 
 ```text
 Check the current repository and explain why the tests fail.
 ```
 
 The bridge first posts an acknowledgement, then edits it with OMO's final output. Long output is split across Discord messages.
+
+## Host activity and notices
+
+The bridge can report on OMO sessions it did not start.
+
+### Activity extension
+
+`extensions/omo-activity.ts` is an OMO extension. Install it globally so every OMO session of the account loads it:
+
+```bash
+install -m 600 extensions/omo-activity.ts ~/.omo/agent/extensions/omo-activity.ts
+```
+
+When an agent run starts or settles, it writes one JSON record per session to `<activity dir>/sessions/<session-id>.json`: name, working directory, PID, model, status (`running`, `settled` or `stopped`), start and settle times, an excerpt of the last assistant message, any error, and `fallbackExhausted.resumeAt` when a usage limit stopped the run.
+
+When a session settles, the extension also drops a notice into the outbox, except for:
+
+- the bridge's own sessions (names starting with `discord-`), which reply in the channel anyway;
+- interactive terminal sessions;
+- sub-agent sessions;
+- sessions started by the job runner, which posts its own notices (it sets `OMO_ACTIVITY_NOTIFY=0`).
+
+The extension never throws into OMO: each handler catches its own errors, files are small and written atomically, and nothing waits on the network.
+
+### Outbox
+
+The bridge checks the outbox every few seconds and posts each `*.json` notice to `NOTIFY_CHANNEL_ID`, or to the first channel in `DISCORD_CHANNEL_IDS`. Mentions are neutralized and long text is split. Delivered files are deleted, unreadable files move to `outbox/failed/`, and a file whose send fails stays for the next check.
+
+Any local tool can post through the outbox. Write the file under a temporary name, then rename it to `*.json`:
+
+```json
+{ "version": 1, "kind": "backup", "source": "backup-script", "createdAt": "2026-12-23T20:00:00Z", "title": "Backup finished", "text": "3.2 GB in 4 minutes" }
+```
 
 ## Linux, VPS, and Raspberry Pi service
 
@@ -243,6 +284,7 @@ See [SECURITY.md](SECURITY.md) for the threat model.
 - Gateway replayed message IDs are deduplicated for a bounded period, and one deployment lock prevents two local bridge instances.
 - OMO receives a minimal environment. API-key variables must be named explicitly in `OMO_ENV_ALLOWLIST`.
 - Restarting during a running `omo --print` process interrupts that turn, but the persisted session remains available.
+- Sessions started before the activity extension was installed have no activity record until their next run.
 - Windows Task Scheduler starts this project at logon, not while the PC is powered off.
 
 ## Development

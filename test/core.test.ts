@@ -142,6 +142,14 @@ describe("core", () => {
     ]);
   });
 
+  test("puts the host activity block ahead of the request only when one is given", () => {
+    const withActivity = buildPrompt("what is running", "workstation", true, "ACTIVITY-BLOCK\n- running now: none");
+    expect(withActivity).toContain("\nACTIVITY-BLOCK\n- running now: none\n");
+    expect(withActivity.indexOf("ACTIVITY-BLOCK")).toBeLessThan(withActivity.indexOf("what is running"));
+    expect(withActivity).toEndWith("what is running");
+    expect(buildPrompt("what is running", "workstation", true)).not.toContain("ACTIVITY-BLOCK");
+  });
+
   test("deduplicates recent Discord message IDs and expires old IDs", () => {
     const ids = new RecentMessageIds(100, 2);
     expect(ids.remember("a", 0)).toBe(true);
