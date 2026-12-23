@@ -118,7 +118,7 @@ export const normalizeOmoPermissionRules = (rules: readonly string[]): readonly 
     const match = rule.match(/^(.+?)=(allow|ask|deny)$/i);
     if (!match) throw new Error(`invalid OMO permission rule: ${rule}`);
     const selector = match[1].trim();
-    if (!selector || /\s/.test(selector)) {
+    if (!selector || /[\s,]/.test(selector)) {
       throw new Error(`invalid OMO permission selector: ${selector}`);
     }
     const normalized = `${selector}=${match[2].toLowerCase()}`;
@@ -130,6 +130,9 @@ export const normalizeOmoPermissionRules = (rules: readonly string[]): readonly 
   }
   return result;
 };
+
+export const omoPermissionArgs = (rules: readonly string[]): string[] =>
+  rules.length === 0 ? [] : ["--permission", rules.join(",")];
 
 export const defaultInstanceLockFile = (
   guildId: string,

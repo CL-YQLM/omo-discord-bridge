@@ -6,6 +6,7 @@ import {
   isAllowed,
   normalizeOmoEnvAllowlist,
   normalizeOmoPermissionRules,
+  omoPermissionArgs,
   parseIdSet,
   RecentMessageIds,
   sanitizeOutput,
@@ -130,6 +131,15 @@ describe("core", () => {
     ]);
     expect(() => normalizeOmoPermissionRules(["eval"])).toThrow();
     expect(() => normalizeOmoPermissionRules(["eval=maybe"])).toThrow();
+    expect(() => normalizeOmoPermissionRules(["bash:a,b=deny"])).toThrow();
+  });
+
+  test("passes all permission rules in one flag because OMO keeps only the last --permission", () => {
+    expect(omoPermissionArgs([])).toEqual([]);
+    expect(omoPermissionArgs(["eval=allow", "external_directory=allow"])).toEqual([
+      "--permission",
+      "eval=allow,external_directory=allow",
+    ]);
   });
 
   test("deduplicates recent Discord message IDs and expires old IDs", () => {

@@ -103,7 +103,7 @@ Copy `.env.example` to `.env`.
 | `OMO_MODEL` | No | Optional provider/model override. |
 | `OMO_THINKING` | No | OMO thinking level. Defaults to `low`. |
 | `OMO_PERMISSION_PRESET` | No | OMO permission policy. Defaults to `workspace`; `full-access` is an explicit opt-in. |
-| `OMO_PERMISSION_RULES` | No | Comma-separated OMO overrides such as `eval=allow,bash=ask`. |
+| `OMO_PERMISSION_RULES` | No | Comma-separated OMO overrides such as `eval=allow,bash=ask`. They reach OMO as one `--permission` flag, because OMO keeps only the last `--permission` flag it receives. |
 | `OMO_TIMEOUT_MS` | No | Maximum task runtime. Defaults to 30 minutes. |
 | `OMO_MAX_INPUT_CHARS` | No | Maximum accepted request length. Defaults to 12,000 characters. |
 | `OMO_MAX_OUTPUT_BYTES` | No | Per-stream output limit before the process tree is killed. |
