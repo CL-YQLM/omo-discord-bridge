@@ -40,7 +40,7 @@ OMO performs model inference through its configured provider. The bridge machine
 ## Install
 
 ```bash
-git clone <private-repository-url>
+git clone https://github.com/CL-YQLM/omo-discord-bridge.git
 cd omo-discord-bridge
 bun install
 cp .env.example .env
