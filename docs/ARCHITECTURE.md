@@ -51,6 +51,22 @@ Standard output and standard error are captured. A timeout kills the OMO child p
 
 The runner uses a minimal child environment, finite input/queue/runtime/output limits, and a detached process group so timeout handling can terminate descendants.
 
+## Host activity and notices
+
+```text
+any OMO session ──(omo-activity extension)──► <activity dir>/sessions/<id>.json
+      │                                              ▲
+      └── settles (headless, root, not discord-*) ──┐ │ read by !jobs and the
+                                                    ▼ │ prompt's host activity block
+run-job.ts ── start / limit-wait / resumed / finished ─► outbox/*.json ──► bridge poll ──► Discord
+      │                                                                  (failed/ for unreadable files)
+      └── <activity dir>/jobs/<job>.json (registry)
+```
+
+The extension and the job runner only write files; the bridge is the single process that talks to Discord. File writes go through a temporary name and a rename, so the bridge never reads a partial notice or record.
+
+A `running` record whose PID no longer exists is shown as gone, and a waiting job whose runner PID no longer exists is not listed, so a killed process never looks alive.
+
 ## Persistence
 
 OMO session persistence is separate from process persistence:

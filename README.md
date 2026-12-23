@@ -194,6 +194,23 @@ Any local tool can post through the outbox. Write the file under a temporary nam
 { "version": 1, "kind": "backup", "source": "backup-script", "createdAt": "2026-12-23T20:00:00Z", "title": "Backup finished", "text": "3.2 GB in 4 minutes" }
 ```
 
+### Long jobs that survive usage limits
+
+`src/run-job.ts` runs one headless OMO session and resumes it after a usage limit resets:
+
+```bash
+bun src/run-job.ts --session-id my-job-1 --name my-job --cwd ~/project \
+  --prompt-file brief.md --log-file ~/logs/my-job.out
+```
+
+When an attempt ends on a usage limit, the runner waits for the reset time the activity extension recorded (`fallbackExhausted.resumeAt`), falling back to the latest exhausted window in `~/.omo/agent/subscription-usage.json` and then to 20 minutes, plus a three-minute margin. It then resumes the same session with a short continue prompt. It keeps a job registry in `<activity dir>/jobs/` and posts start, limit-wait, resumed and finished notices through the outbox. `bun src/run-job.ts --help` lists every option; the five positional arguments `SESSION_ID NAME CWD PROMPT_FILE LOG_FILE` also work.
+
+Start long jobs as their own systemd user unit so they outlive the shell or the Discord task that started them:
+
+```bash
+systemd-run --user --unit=my-job --collect ~/.bun/bin/bun ~/omo-discord-bridge/src/run-job.ts ...
+```
+
 ## Linux, VPS, and Raspberry Pi service
 
 After foreground testing:
