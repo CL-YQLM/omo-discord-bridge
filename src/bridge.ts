@@ -350,6 +350,9 @@ listener.on("message_create", (message) => {
       "--permission-preset",
       config.omoPermissionPreset,
     ];
+    for (const rule of config.omoPermissionRules) {
+      argv.push("--permission", rule);
+    }
     if (config.omoModel) argv.push("--model", config.omoModel);
     if (config.omoSessionDir) argv.push("--session-dir", config.omoSessionDir);
     argv.push("-");

@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import {
   defaultInstanceLockFile,
   normalizeOmoEnvAllowlist,
+  normalizeOmoPermissionRules,
   parseIdSet,
 } from "./core";
 
@@ -69,6 +70,9 @@ if (!["full-access", "workspace", "read-only", "ask"].includes(permissionPreset)
 }
 
 const omoEnvAllowlist = normalizeOmoEnvAllowlist(optionalNames("OMO_ENV_ALLOWLIST"));
+const omoPermissionRules = normalizeOmoPermissionRules(
+  optionalNames("OMO_PERMISSION_RULES"),
+);
 const guildId = required("DISCORD_GUILD_ID");
 
 export const config = {
@@ -84,6 +88,7 @@ export const config = {
   omoModel: process.env.OMO_MODEL?.trim(),
   omoThinking: process.env.OMO_THINKING?.trim() || "low",
   omoPermissionPreset: permissionPreset,
+  omoPermissionRules,
   omoTimeoutMs: positiveInteger("OMO_TIMEOUT_MS", 30 * 60 * 1000),
   omoMaxInputChars: positiveInteger("OMO_MAX_INPUT_CHARS", 12_000),
   omoMaxOutputBytes: positiveInteger("OMO_MAX_OUTPUT_BYTES", 256 * 1024),

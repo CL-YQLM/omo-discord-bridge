@@ -5,6 +5,7 @@ import {
   defaultInstanceLockFile,
   isAllowed,
   normalizeOmoEnvAllowlist,
+  normalizeOmoPermissionRules,
   parseIdSet,
   RecentMessageIds,
   sanitizeOutput,
@@ -120,6 +121,15 @@ describe("core", () => {
     expect(normalizeOmoEnvAllowlist(["ANTHROPIC_API_KEY", "anthropic_api_key"])).toEqual([
       "ANTHROPIC_API_KEY",
     ]);
+  });
+
+  test("normalizes and validates OMO permission rules", () => {
+    expect(normalizeOmoPermissionRules(["eval=allow", "EVAL=ALLOW", "bash=ask"])).toEqual([
+      "eval=allow",
+      "bash=ask",
+    ]);
+    expect(() => normalizeOmoPermissionRules(["eval"])).toThrow();
+    expect(() => normalizeOmoPermissionRules(["eval=maybe"])).toThrow();
   });
 
   test("deduplicates recent Discord message IDs and expires old IDs", () => {

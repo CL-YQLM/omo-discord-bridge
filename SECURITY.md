@@ -52,6 +52,8 @@ The OMO child receives a small environment allowlist. Discord credentials are no
 
 The default OMO permission preset is `workspace`. OMO's permission presets are confirmation policies, not OS isolation. `full-access` must be selected explicitly.
 
+`OMO_PERMISSION_RULES` can grant individual tools without changing the whole preset. For example, `eval=allow` permits unattended eval calls while other `workspace` rules remain in force.
+
 ## External writes
 
 `REQUIRE_EXTERNAL_WRITE_APPROVAL=true` adds an instruction that requires confirmation before push, merge, publish, deploy, send, purchase, or similar external actions.
